@@ -245,6 +245,7 @@
             <label for="cardDoc" data-legenda-nos="{&quot;0&quot;:&quot;legenda_site_cpf_titular_do_cartao&quot;}">CPF titular do cart&atilde;o</label>
             <input id="cardDoc" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Somente n&uacute;meros" data-legenda-atributos="{&quot;placeholder&quot;:&quot;legenda_site_somente_numeros&quot;}">
           </div>
+          <div class="field" id="cardBirthField"><label for="cardBirth">Data de nascimento do titular</label><input id="cardBirth" type="date" autocomplete="bday"></div>
           <div class="field">
             <label for="cardHolderName" id="cardHolderNameLabel" data-legenda-nos="{&quot;0&quot;:&quot;legenda_site_nome_completo&quot;}">Nome completo</label>
             <input id="cardHolderName" type="text" readonly disabled placeholder="Preenchido automaticamente" data-legenda-atributos="{&quot;placeholder&quot;:&quot;legenda_site_preenchido_automaticamente&quot;}">
@@ -305,6 +306,7 @@
             <label for="payerDoc" data-legenda-nos="{&quot;0&quot;:&quot;legenda_site_cpf&quot;}">CPF</label>
             <input id="payerDoc" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Digite somente n&uacute;meros" data-legenda-atributos="{&quot;placeholder&quot;:&quot;legenda_site_digite_somente_numeros&quot;}">
           </div>
+          <div class="field" id="payerBirthField"><label for="payerBirth">Data de nascimento do pagador</label><input id="payerBirth" type="date" autocomplete="bday"></div>
           <div class="field">
             <label for="payerName" id="payerNameLabel" data-legenda-nos="{&quot;0&quot;:&quot;legenda_site_nome_completo&quot;}">Nome completo</label>
             <input id="payerName" type="text" autocomplete="name" readonly disabled placeholder="Preenchido automaticamente pelo CPF" data-legenda-atributos="{&quot;placeholder&quot;:&quot;legenda_site_preenchido_automaticamente_pelo_cpf&quot;}">
@@ -563,6 +565,8 @@ let paymentProcessing = false;
 const statusBox = document.getElementById('checkoutStatus');
 const checkoutBtn = document.getElementById('checkoutBtn');
 const payerDocInput = document.getElementById('payerDoc');
+const payerBirthInput = document.getElementById('payerBirth');
+const cardBirthInput = document.getElementById('cardBirth');
 const payerNameInput = document.getElementById('payerName');
 const payerNameLabel = document.getElementById('payerNameLabel');
 const payerEmailInput = document.getElementById('payerEmail');
@@ -1018,7 +1022,8 @@ function withTimeout(promise, milliseconds, message){
 async function consultarCpfPagadorSeNecessario(){
   if (pagamentoInternacional()) return;
   const cpf = digitsOnly(payerDocInput.value).slice(0, 11);
-  if (cpf.length !== 11 || !isValidCpf(cpf) || cpf === payerCpfLookupDoc || payerCpfLookupLoading) return;
+  const nascimento = payerBirthInput.value;
+  if (cpf.length !== 11 || !isValidCpf(cpf) || !nascimento || (cpf === payerCpfLookupDoc && payerCpfLookupName) || payerCpfLookupLoading) return;
 
   const seq = ++payerCpfLookupSeq;
   payerCpfLookupLoading = true;
@@ -1030,7 +1035,7 @@ async function consultarCpfPagadorSeNecessario(){
   refreshCheckoutButton();
 
   try {
-    const data = await withTimeout(consultarCpf(cpf), 8000, 'consulta_cpf_timeout');
+    const data = await withTimeout(consultarCpf(cpf,nascimento), 8000, 'consulta_cpf_timeout');
     if (seq !== payerCpfLookupSeq) return;
     const nome = String(data && data.nome || '').trim().replace(/\s+/g, ' ');
     if (!nome) throw new Error(data && (data.mensagem || data.message) || legendaPagamento("legenda_pagamento_cpf_sem_nome_retornado"));
@@ -1080,7 +1085,8 @@ function updateCardDocumentUi(){
 async function consultarCpfTitularCartaoSeNecessario(){
   if (pagamentoInternacional()) return;
   const cpf = digitsOnly(cardDocInput.value).slice(0, 11);
-  if (cpf.length !== 11 || !isValidCpf(cpf) || cpf === cardCpfLookupDoc || cardCpfLookupLoading) return;
+  const nascimento = cardBirthInput.value;
+  if (cpf.length !== 11 || !isValidCpf(cpf) || !nascimento || (cpf === cardCpfLookupDoc && cardCpfLookupName) || cardCpfLookupLoading) return;
 
   const seq = ++cardCpfLookupSeq;
   cardCpfLookupLoading = true;
@@ -1092,7 +1098,7 @@ async function consultarCpfTitularCartaoSeNecessario(){
   refreshCheckoutButton();
 
   try {
-    const data = await consultarCpf(cpf);
+    const data = await consultarCpf(cpf,nascimento);
     if (seq !== cardCpfLookupSeq) return;
     const nome = String(data && data.nome || '').trim().replace(/\s+/g, ' ');
     if (!nome) throw new Error(data && (data.mensagem || data.message) || legendaPagamento("legenda_pagamento_cpf_sem_nome_retornado"));
@@ -1358,7 +1364,7 @@ function rpc(name, body){
   });
 }
 
-function consultarCpf(cpf){
+function consultarCpf(cpf,nascimento){
   return fetch(SUPABASE_CONSULTAR_CPF_URL, {
     method: 'POST',
     headers: {
@@ -1367,7 +1373,7 @@ function consultarCpf(cpf){
       'Content-Type': 'application/json',
       Accept: 'application/json'
     },
-    body: JSON.stringify({ p_cpf: cpf, checkout_ref: checkoutRef, app_acesso: appAcesso })
+    body: JSON.stringify({ p_cpf: cpf, p_nascimento: nascimento.split('-').reverse().join(''), checkout_ref: checkoutRef, app_acesso: appAcesso })
   }).then(async function(response){
     const text = await response.text();
     let data = {};
@@ -1682,6 +1688,8 @@ document.getElementById('cardNumber').addEventListener('input', function(){ this
 document.getElementById('cardExpiry').addEventListener('input', function(){ this.value = maskExpiry(this.value); resetPaymentState(); });
 document.getElementById('cardCvv').addEventListener('input', function(){ this.value = digitsOnly(this.value).slice(0, 4); resetPaymentState(); });
 cardDocInput.addEventListener('input', function(){ updateCardDocumentUi(); consultarCpfTitularCartaoSeNecessario(); resetPaymentState(); });
+payerBirthInput.addEventListener('change', function(){ payerCpfLookupDoc=''; payerCpfLookupName=''; payerNameInput.value=''; consultarCpfPagadorSeNecessario(); resetPaymentState(); });
+cardBirthInput.addEventListener('change', function(){ cardCpfLookupDoc=''; cardCpfLookupName=''; cardHolderNameInput.value=''; consultarCpfTitularCartaoSeNecessario(); resetPaymentState(); });
 cardPhoneInput.addEventListener('input', function(){ this.value = maskPhone(this.value); resetPaymentState(); });
 cardCepInput.addEventListener('input', function(){ if (!pagamentoInternacional()) this.value = maskCep(this.value); resetPaymentState(); });
 document.getElementById('cardName').addEventListener('input', resetPaymentState);
@@ -1728,6 +1736,8 @@ function configurarCamposInternacionais(apenasLegendas) {
     resetPayerCpfLookup(); resetCardCpfLookup();
   }
   registrationCpfInput.closest('.field').style.display = 'none';
+  document.getElementById('payerBirthField').style.display = 'none';
+  document.getElementById('cardBirthField').style.display = 'none';
   samePayerInput.closest('.option-line').style.display = 'none';
   if (!apenasLegendas) samePayerInput.checked = false;
   for (const campo of [payerDocInput, cardDocInput]) {
@@ -1785,3 +1795,4 @@ validateCheckout();
 <script src="assets/turbotiger-site-ui.js"></script>
 </body>
 </html>
+

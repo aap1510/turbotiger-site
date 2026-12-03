@@ -5,10 +5,13 @@
   var REST = "https://jzqgudmvquokizvgehow.supabase.co/rest/v1/rpc/";
   var KEY = "sb_publishable_eAPW_Kg8SLYpL43JVe104Q__qvEbyDU";
   var PAGE_SIZE = 20;
+  // Mercado da consulta informativa; nunca representa a localizacao do usuario.
+  var PAISES_IDIOMA = { "pt-BR": "BR", "pt-PT": "PT", "es-ES": "ES", "en-US": "US", "fr-FR": "FR",
+    "de-DE": "DE", "en-GB": "GB", "en-CA": "CA", "es-MX": "MX", "fr-CA": "CA" };
   var legendas = global.TurboTigerLegendas;
   var textos = {
     legenda_bets_internacionais_titulo: "Consultar sites por país",
-    legenda_bets_internacionais_orientacao: "Selecione o país e, quando necessário, o estado ou a província. O idioma e a região são filtros independentes.",
+    legenda_bets_internacionais_orientacao_por_idioma: "O país da consulta acompanha o idioma escolhido. Você pode selecionar outro país. Essa escolha não informa sua residência ou localização e não comprova autorização para apostar.",
     legenda_bets_internacionais_pais: "País",
     legenda_bets_internacionais_subdivisao: "Estado ou província",
     legenda_bets_internacionais_selecionar_subdivisao: "Selecione o estado ou a província",
@@ -31,6 +34,7 @@
     legenda_bets_internacionais_um_resultado: "{quantidade} registro encontrado",
     legenda_bets_internacionais_resultados: "{quantidade} registros encontrados",
     legenda_bets_internacionais_dominio: "Domínio informativo: {dominio}",
+    legenda_bets_internacionais_idade_minima: "Idade mínima no território: {idade} anos",
     legenda_bets_internacionais_modalidade_esporte: "Apostas esportivas",
     legenda_bets_internacionais_modalidade_cassino: "Jogos de cassino",
     legenda_bets_internacionais_licenca: "{modalidade} — {regulador}",
@@ -97,6 +101,7 @@
       if (!item || item.listavel !== true || item.integracao_operacional !== false || item.estado_tecnico !== "disponivel" ||
           item.idioma !== consulta.idioma || item.pais !== consulta.pais ||
           (item.subdivisao !== null && item.subdivisao !== consulta.subdivisao) ||
+          (item.idade_minima != null && (!Number.isInteger(item.idade_minima) || item.idade_minima < 18 || item.idade_minima > 99)) ||
           !cadeia(item.marca, 500) || (item.entidade_exploradora !== null && !cadeia(item.entidade_exploradora, 1000)) ||
           !cadeia(item.dominio, 253) || !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/.test(item.dominio) ||
           !cadeia(item.url_destino, 4096) || /[\\#\s]/.test(item.url_destino) ||
@@ -112,7 +117,8 @@
         return { modalidade: licenca.modalidade, regulador: licenca.regulador, escopos: licenca.escopos.slice() };
       });
       // Nem IDs nem URL de navegacao sao mantidos no estado da apresentacao.
-      return { marca: item.marca, empresa: item.entidade_exploradora || "", dominio: item.dominio, licencas: licencas };
+      return { marca: item.marca, empresa: item.entidade_exploradora || "", dominio: item.dominio,
+        idadeMinima: item.idade_minima == null ? null : item.idade_minima, licencas: licencas };
     });
   }
   function validarSugestao(valor) {
@@ -131,7 +137,8 @@
     if (!raiz || !brasileiro || raiz.dataset.ttBetsInicializado) return;
     raiz.dataset.ttBetsInicializado = "true";
     raiz.classList.add("tt-bets-internacionais");
-    var estado = { pais: "BR", subdivisao: null, territorios: new Map(), territoriosEstado: "carregando", itens: [],
+    var estado = { pais: PAISES_IDIOMA[idioma()] || "BR", idiomaAplicado: idioma(), subdivisao: null,
+      territorios: new Map(), territoriosEstado: "carregando", itens: [],
       catalogoEstado: "inicial", pagina: 1, geracao: 0, requisicao: null, geracaoTerritorios: 0, requisicaoTerritorios: null,
       sugestao: validarSugestao(global.TurboTigerJurisdicaoSugerida) };
     var conteudo = elemento("div", "conteudo");
@@ -176,7 +183,12 @@
 
     function atualizarOpcoes() {
       selectPais.replaceChildren(opcao("BR", nomePais("BR")));
-      Array.from(estado.territorios.keys()).sort(function (a, b) { return nomePais(a).localeCompare(nomePais(b), idioma()); }).forEach(function (pais) {
+      var paises = new Set(estado.territorios.keys());
+      // O mercado do idioma pode nao ter publicacoes; exibir sua selecao vazia
+      // evita apresentar o catalogo brasileiro como se fosse daquele mercado.
+      paises.add(PAISES_IDIOMA[idioma()] || "BR");
+      paises.add(estado.pais); paises.delete("BR");
+      Array.from(paises).sort(function (a, b) { return nomePais(a).localeCompare(nomePais(b), idioma()); }).forEach(function (pais) {
         selectPais.appendChild(opcao(pais, nomePais(pais)));
       });
       selectPais.value = estado.pais;
@@ -209,7 +221,7 @@
     }
     function atualizarTextos() {
       titulo.textContent = texto("legenda_bets_internacionais_titulo");
-      orientacao.textContent = texto("legenda_bets_internacionais_orientacao");
+      orientacao.textContent = texto("legenda_bets_internacionais_orientacao_por_idioma");
       textoPais.textContent = texto("legenda_bets_internacionais_pais");
       textoSubdivisao.textContent = texto("legenda_bets_internacionais_subdivisao");
       repetirTerritorios.textContent = repetirCatalogo.textContent = texto("legenda_bets_internacionais_tentar_novamente");
@@ -229,7 +241,10 @@
       repetirCatalogo.hidden = estado.catalogoEstado !== "erro";
       buscaRotulo.hidden = estado.catalogoEstado !== "pronto" || !estado.itens.length;
       if (estado.catalogoEstado !== "pronto") {
-        var chave = estado.catalogoEstado === "carregando" ? "carregando_catalogo" : estado.catalogoEstado === "erro" ? "falha_catalogo" : "subdivisao_necessaria";
+        var chave = estado.catalogoEstado === "carregando" ? "carregando_catalogo" :
+          estado.catalogoEstado === "carregando_territorios" ? "carregando_territorios" :
+          estado.catalogoEstado === "erro" ? "falha_catalogo" :
+          estado.catalogoEstado === "erro_territorios" ? "falha_territorios" : "subdivisao_necessaria";
         statusCatalogo.textContent = texto("legenda_bets_internacionais_" + chave);
         return;
       }
@@ -249,6 +264,11 @@
         var dominio = elemento("span", "dominio"); dominio.textContent = item.dominio;
         dominio.setAttribute("aria-label", texto("legenda_bets_internacionais_dominio", { dominio: item.dominio }));
         linha.append(marca, empresa, dominio);
+        if (item.idadeMinima !== null) {
+          var idade = elemento("p", "licenca");
+          idade.textContent = texto("legenda_bets_internacionais_idade_minima", { idade: item.idadeMinima });
+          linha.appendChild(idade);
+        }
         item.licencas.forEach(function (licenca) {
           var descricao = elemento("p", "licenca");
           descricao.textContent = texto("legenda_bets_internacionais_licenca", { modalidade: texto("legenda_bets_internacionais_modalidade_" + licenca.modalidade), regulador: licenca.regulador });
@@ -276,8 +296,13 @@
         lista.replaceChildren(); return;
       }
       brasileiro.setAttribute("data-tt-bets-oculto", "true");
+      if (estado.territoriosEstado !== "pronto") {
+        estado.catalogoEstado = estado.territoriosEstado === "erro" ? "erro_territorios" : "carregando_territorios";
+        mostrarLista(); return;
+      }
       var territorio = estado.territorios.get(estado.pais);
-      if (!territorio || (!estado.subdivisao && !territorio.nacional)) { estado.catalogoEstado = "inicial"; mostrarLista(); return; }
+      if (!territorio) { estado.catalogoEstado = "pronto"; mostrarLista(); return; }
+      if (!estado.subdivisao && !territorio.nacional) { estado.catalogoEstado = "inicial"; mostrarLista(); return; }
       var geracao = estado.geracao;
       var consulta = { idioma: idioma(), pais: estado.pais, subdivisao: estado.subdivisao };
       var controller = new AbortController(); estado.requisicao = controller;
@@ -298,7 +323,7 @@
       var geracao = ++estado.geracaoTerritorios;
       if (estado.requisicaoTerritorios) estado.requisicaoTerritorios.abort();
       var controller = new AbortController(); estado.requisicaoTerritorios = controller;
-      estado.territoriosEstado = "carregando"; atualizarTextos();
+      estado.territoriosEstado = "carregando"; atualizarTextos(); carregarCatalogo();
       try {
         var resultado = await rpc("bets_catalogo_territorios_rpc", {}, controller);
         if (geracao !== estado.geracaoTerritorios) return;
@@ -307,14 +332,19 @@
         if (geracao !== estado.geracaoTerritorios) return;
         estado.territoriosEstado = "erro";
       } finally {
-        if (geracao === estado.geracaoTerritorios) { estado.requisicaoTerritorios = null; atualizarTextos(); }
+        if (geracao === estado.geracaoTerritorios) {
+          estado.requisicaoTerritorios = null;
+          var territorio = estado.territorios.get(estado.pais);
+          if (estado.subdivisao && (!territorio || !territorio.subdivisoes.has(estado.subdivisao))) estado.subdivisao = null;
+          atualizarTextos(); carregarCatalogo();
+        }
       }
     }
     function selecionarRegiao(pais, subdivisao) {
-      if (pais !== "BR" && !estado.territorios.has(pais)) return;
+      if (pais !== "BR" && !estado.territorios.has(pais) && pais !== PAISES_IDIOMA[idioma()]) return;
       var territorio = estado.territorios.get(pais);
-      if (subdivisao && pais !== "BR" && !territorio.subdivisoes.has(subdivisao)) {
-        if (!territorio.nacional) return;
+      if (subdivisao && pais !== "BR" && (!territorio || !territorio.subdivisoes.has(subdivisao))) {
+        if (!territorio || !territorio.nacional) return;
         // Sem destino estadual publicado, consulta apenas o alcance nacional
         // documentado. Nunca escolhe outra subdivisao nem altera a sugestao.
         subdivisao = null;
@@ -330,7 +360,15 @@
     repetirTerritorios.addEventListener("click", carregarTerritorios);
     repetirCatalogo.addEventListener("click", carregarCatalogo);
     usarSugestao.addEventListener("click", function () { if (sugestaoDisponivel()) selecionarRegiao(estado.sugestao.pais, estado.sugestao.subdivisao); });
-    global.addEventListener("turbotiger:idioma", function () { atualizarTextos(); carregarCatalogo(); });
+    global.addEventListener("turbotiger:idioma", function () {
+      var novoIdioma = idioma();
+      if (novoIdioma !== estado.idiomaAplicado) {
+        var pais = PAISES_IDIOMA[novoIdioma] || "BR";
+        if (pais !== estado.pais) estado.subdivisao = null;
+        estado.pais = pais; estado.idiomaAplicado = novoIdioma; busca.value = "";
+      }
+      atualizarTextos(); carregarCatalogo();
+    });
     global.addEventListener("turbotiger:jurisdicao-sugerida", function (evento) { estado.sugestao = validarSugestao(evento.detail); atualizarSugestao(); });
     painel.hidden = true;
     atualizarTextos(); carregarTerritorios();
